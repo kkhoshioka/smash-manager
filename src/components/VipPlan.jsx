@@ -3,6 +3,7 @@ import { Target, TrendingUp, TrendingDown, Swords, NotebookPen } from 'lucide-re
 import { fighters } from '../data/fighters';
 import { buildVipPlan } from '../data/vipPlan';
 import { vipBorder } from '../data/vipBorder';
+import { getRankInfo, rankFullName } from '../data/gspRanks';
 
 const fmt = n => Math.round(n).toLocaleString();
 const nameOf = id => fighters.find(f => f.id === id)?.name || '不明';
@@ -11,9 +12,24 @@ const nameOf = id => fighters.find(f => f.id === id)?.name || '不明';
  * VIP作戦。
  * 「何が足りなくて、どれを直せば届くのか」を1枚にまとめる。
  * ファイターを1体に絞っているときだけ表示する。
+ *
+ * VIPに届くまではボーダーを、届いたあとは次の段位を目標にする
+ * （到達後もボーダーのままだと、何も言うことがなくなるため）。
  */
 export default function VipPlan({ history }) {
-    const plan = useMemo(() => buildVipPlan(history, vipBorder.border), [history]);
+    const { plan, targetName, isVip } = useMemo(() => {
+        const base = buildVipPlan(history, vipBorder.border);
+        if (!base) return { plan: null };
+        const info = getRankInfo(base.current);
+        if (info?.isVip && info.next) {
+            return {
+                plan: buildVipPlan(history, info.next.threshold),
+                targetName: rankFullName(info.next),
+                isVip: true
+            };
+        }
+        return { plan: base, targetName: 'VIPボーダー', isVip: !!info?.isVip };
+    }, [history]);
 
     if (!plan) return null;
 
@@ -37,15 +53,16 @@ export default function VipPlan({ history }) {
     return (
         <div className="vip-plan">
             <h3 className="vip-plan__title">
-                <Target size={20} /> VIP作戦
+                <Target size={20} /> {isVip ? '昇格作戦' : 'VIP作戦'}
+                <span className="vip-plan__target">目標：{targetName}</span>
             </h3>
 
             {/* 現在地 */}
             <div className="vip-plan__row">
                 <div className="vip-plan__stat">
-                    <span className="vip-plan__label">ボーダーまで</span>
+                    <span className="vip-plan__label">{targetName}まで</span>
                     <span className={`vip-plan__value ${reached ? 'is-good' : ''}`}>
-                        {reached ? 'VIP到達' : fmt(remaining)}
+                        {reached ? '到達済み' : fmt(remaining)}
                     </span>
                     {!reached && (
                         <span className="vip-plan__sub">差し引き <strong>{netWinsNeeded}勝</strong>ぶん</span>

@@ -1,12 +1,30 @@
 import React, { useRef, useState } from 'react';
 import { useMatchHistory } from '../hooks/useMatchHistory';
 import { useAuth } from '../hooks/useAuth';
-import { Image, Upload, Download, Cloud, Monitor, Database, LogIn, UserPlus, LogOut, Copy, Eye, EyeOff, Sparkles, Check } from 'lucide-react';
+import { Image, Upload, Download, Cloud, Monitor, Database, LogIn, UserPlus, LogOut, Copy, Eye, EyeOff, Check, Ban, Crown, ExternalLink } from 'lucide-react';
+import { vipBorder, formatCheckedAt } from '../data/vipBorder';
 
-export default function Settings({ backgroundImage, onBackgroundChange, uiStyle, onUiStyleChange }) {
+const WALLPAPERS = [
+    { id: 'bg-symbol', url: '/bg_stage.png', name: '特大シンボル (レッド)' },
+    { id: 'bg-symbol-blue', url: '/bg_symbol_blue.png', name: 'サイバーブルー' },
+    { id: 'bg-symbol-gold', url: '/bg_symbol_gold.png', name: 'ゴールドエンブレム' },
+    { id: 'bg-symbol-glitch', url: '/bg_symbol_glitch.png', name: 'グリッチハック' },
+    { id: 'bg-symbol-stealth', url: '/bg_symbol_stealth.png', name: 'ダークステルス' },
+    { id: 'bg-symbol-fire', url: '/bg_symbol_fire.png', name: 'バーニング' },
+    { id: 'bg-neon', url: '/bg_neon.png', name: 'ネオン・シティ' },
+    { id: 'bg-calm', url: '/bg_calm.png', name: '天空の島' },
+    { id: 'bg-fiery', url: '/bg_fiery.png', name: '灼熱の闘技場' },
+    { id: 'bg-carbon', url: '/bg_carbon.png', name: 'カーボン・ミニマル' },
+    { id: 'bg-light-2', url: '/bg_light_2.png', name: '天空の闘技場 1' },
+    { id: 'bg-light-5', url: '/bg_light_5.png', name: '天空の闘技場 2 (シアン)' },
+    { id: 'bg-light-6', url: '/bg_light_6.png', name: '天空の闘技場 3 (神秘)' },
+    { id: 'bg-light-7', url: '/bg_light_7.png', name: '天空の闘技場 4 (スタジアム)' }
+];
+
+export default function Settings({ wallpaper, onWallpaperChange }) {
     const { history, prefs, importData, isSyncing, syncError } = useMatchHistory();
     const { auth, login, signup, logout, isLoading, error: authError } = useAuth();
-    
+
     const [nickname, setNickname] = useState('');
     const [password, setPassword] = useState('');
     const [isLoginMode, setIsLoginMode] = useState(true);
@@ -14,23 +32,6 @@ export default function Settings({ backgroundImage, onBackgroundChange, uiStyle,
 
     const fileInputRef = useRef(null);
     const bgUploadRef = useRef(null);
-
-    const backgrounds = [
-        { id: 'bg-symbol', url: '/bg_stage.png', name: '特大シンボル (レッド)', type: 'preset' },
-        { id: 'bg-symbol-blue', url: '/bg_symbol_blue.png', name: 'サイバーブルー', type: 'preset' },
-        { id: 'bg-symbol-gold', url: '/bg_symbol_gold.png', name: 'ゴールドエンブレム', type: 'preset' },
-        { id: 'bg-symbol-glitch', url: '/bg_symbol_glitch.png', name: 'グリッチハック', type: 'preset' },
-        { id: 'bg-symbol-stealth', url: '/bg_symbol_stealth.png', name: 'ダークステルス', type: 'preset' },
-        { id: 'bg-symbol-fire', url: '/bg_symbol_fire.png', name: 'バーニング', type: 'preset' },
-        { id: 'bg-neon', url: '/bg_neon.png', name: 'ネオン・シティ', type: 'preset' },
-        { id: 'bg-calm', url: '/bg_calm.png', name: '天空の島', type: 'preset' },
-        { id: 'bg-fiery', url: '/bg_fiery.png', name: '灼熱の闘技場', type: 'preset' },
-        { id: 'bg-carbon', url: '/bg_carbon.png', name: 'カーボン・ミニマル', type: 'preset' },
-        { id: 'bg-light-2', url: '/bg_light_2.png', name: '天空の闘技場 1', type: 'preset' },
-        { id: 'bg-light-5', url: '/bg_light_5.png', name: '天空の闘技場 2 (シアン)', type: 'preset' },
-        { id: 'bg-light-6', url: '/bg_light_6.png', name: '天空の闘技場 3 (神秘)', type: 'preset' },
-        { id: 'bg-light-7', url: '/bg_light_7.png', name: '天空の闘技場 4 (スタジアム)', type: 'preset' }
-    ];
 
     const handleExport = () => {
         const data = { history, prefs };
@@ -75,7 +76,7 @@ export default function Settings({ backgroundImage, onBackgroundChange, uiStyle,
 
         const reader = new FileReader();
         reader.onload = (event) => {
-            onBackgroundChange(event.target.result);
+            onWallpaperChange(event.target.result);
         };
         reader.readAsDataURL(file);
     };
@@ -91,254 +92,191 @@ export default function Settings({ backgroundImage, onBackgroundChange, uiStyle,
         }
     };
 
+    const obsUrl = auth?.userId ? `${window.location.origin}/?obs=true&obsId=${auth.userId}` : '';
+
     const copyObsUrl = () => {
-        if (!auth?.userId) return;
-        // Construct full URL including origin
-        const url = `${window.location.origin}/?obs=true&obsId=${auth.userId}`;
-        navigator.clipboard.writeText(url)
+        if (!obsUrl) return;
+        navigator.clipboard.writeText(obsUrl)
             .then(() => alert('OBS用URLをコピーしました！'))
             .catch(() => alert('コピーに失敗しました。'));
     };
 
-    const uiStyles = [
-        {
-            id: 'neo',
-            name: 'NEO (新デザイン)',
-            description: 'ガラス質感・立体的な影・ネオンのアクセント。'
-        },
-        {
-            id: 'classic',
-            name: 'CLASSIC (従来デザイン)',
-            description: '斜めのフレームと太い縁取りの、これまでの見た目。'
-        }
-    ];
+    const isCustomWallpaper = wallpaper !== 'none' && !WALLPAPERS.some(bg => bg.url === wallpaper);
 
     return (
-        <div className="animate-enter" style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
-
-            {/* UI Theme */}
-            <div className="stat-card" style={{ borderBottomColor: 'var(--smash-red)' }}>
-                <h2 className="section-title" style={{ marginTop: 0 }}>
-                    <Sparkles size={24} style={{ marginRight: '0.5rem', color: 'var(--smash-red)' }} />
-                    デザイン
-                </h2>
-                <div style={{ padding: '0.5rem 0', display: 'flex', flexDirection: 'column', gap: '0.8rem' }}>
-                    <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
-                        いつでも切り替えられます。使いにくければ CLASSIC に戻してください。
-                    </p>
-                    <div className="ui-style-picker">
-                        {uiStyles.map(style => (
-                            <button
-                                key={style.id}
-                                onClick={() => onUiStyleChange?.(style.id)}
-                                className={`ui-style-option ${uiStyle === style.id ? 'is-active' : ''}`}
-                            >
-                                <span className="ui-style-option__name">
-                                    {uiStyle === style.id && <Check size={16} />}
-                                    {style.name}
-                                </span>
-                                <span className="ui-style-option__desc">{style.description}</span>
-                            </button>
-                        ))}
-                    </div>
-                </div>
-            </div>
-
-            <div className="smash-divider" />
+        <div className="settings">
 
             {/* Account & Cloud Sync */}
-            <div className="stat-card" style={{ borderBottomColor: '#00ccff' }}>
-                <h2 className="section-title" style={{ borderColor: '#00ccff', marginTop: 0 }}>
-                    <Cloud size={24} style={{ marginRight: '0.5rem', color: '#00ccff' }} />
-                    アカウント・クラウド同期
-                </h2>
-                <div style={{ padding: '0.5rem 0', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                    {auth ? (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.8rem', flexWrap: 'wrap', backgroundColor: '#111', padding: '1rem', border: '1px solid #333', borderRadius: '8px' }}>
-                                <div>
-                                    <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '0.2rem' }}>ログイン中のID</p>
-                                    <p style={{ fontSize: '1.2rem', fontWeight: 'bold', color: 'white' }}>{auth.nickname}</p>
-                                    {isSyncing && <p style={{ color: 'var(--smash-yellow)', fontSize: '0.8rem', marginTop: '0.5rem', animation: 'pulse 1.5s infinite' }}>☁️ データ同期中...</p>}
-                                    {syncError && <p style={{ color: 'var(--lose-color)', fontSize: '0.8rem', marginTop: '0.5rem' }}>{syncError}</p>}
-                                </div>
-                                <button onClick={() => { if(window.confirm('ログアウトしますか？')) logout(); }} className="btn-smash" style={{ background: '#444', padding: '0.6rem 1rem', width: 'auto', flexShrink: 0 }}>
-                                    <div style={{ transform: 'skewX(20deg)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                        <LogOut size={16} /> ログアウト
-                                    </div>
-                                </button>
-                            </div>
+            <section className="card">
+                <h2 className="card__title"><Cloud size={17} /> アカウント・クラウド同期</h2>
 
-                            <div style={{ backgroundColor: 'rgba(0, 204, 255, 0.1)', padding: '1.5rem', border: '1px solid #00ccff', borderRadius: '8px', marginTop: '1rem' }}>
-                                <h3 style={{ color: '#00ccff', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                    <Monitor size={20} /> OBS配信用オーバーレイURL
-                                </h3>
-                                <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '1rem' }}>
-                                    OBSのブラウザソースに以下のURLを設定すると、戦績がリアルタイムで表示されます。
-                                </p>
-                                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                                    <input 
-                                        type={showObsUrl ? "text" : "password"} 
-                                        readOnly 
-                                        value={`${window.location.origin}/?obs=true&obsId=${auth.userId}`}
-                                        style={{ flex: '1 1 200px', minWidth: 0, padding: '0.8rem', background: '#000', color: showObsUrl ? '#00ccff' : 'var(--text-muted)', border: '1px solid #00ccff', fontFamily: 'monospace' }}
-                                    />
-                                    <button onClick={() => setShowObsUrl(!showObsUrl)} className="btn-smash" style={{ background: '#333', padding: '0.6rem 0.9rem', width: 'auto', flex: '0 0 auto' }}>
-                                        <div style={{ transform: 'skewX(20deg)', display: 'flex', alignItems: 'center' }}>
-                                            {showObsUrl ? <EyeOff size={20} /> : <Eye size={20} />}
-                                        </div>
-                                    </button>
-                                    <button onClick={copyObsUrl} className="btn-smash" style={{ background: '#00ccff', padding: '0.6rem 1rem', width: 'auto', flex: '1 1 auto' }}>
-                                        <div style={{ transform: 'skewX(20deg)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                            <Copy size={20} /> コピー
-                                        </div>
-                                    </button>
-                                </div>
-                                <p style={{ color: 'var(--lose-color)', fontSize: '0.8rem', marginTop: '0.8rem', fontWeight: 'bold' }}>
-                                    ※このURLを知っていれば誰でもあなたの戦績を見ることができます。第三者には教えないでください。
-                                </p>
-                            </div>
+                {auth ? (
+                    <div className="account">
+                        <div className="account__avatar">{(auth.nickname || '?').slice(0, 1).toUpperCase()}</div>
+                        <div className="account__text">
+                            <span className="eyebrow">ログイン中のID</span>
+                            <span className="account__name">{auth.nickname}</span>
+                            {isSyncing
+                                ? <span className="account__status is-syncing"><Cloud size={13} /> データ同期中...</span>
+                                : syncError
+                                    ? <span className="account__status is-error">{syncError}</span>
+                                    : <span className="account__status"><Check size={13} /> {history.length.toLocaleString()}件の記録をクラウドに保存しています</span>}
                         </div>
-                    ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                            <p style={{ color: 'var(--text-muted)' }}>
-                                アカウントを作成（ログイン）すると、PCとスマホ間で戦績データが自動的に同期されます。<br/>
-                                OBSでの配信レイアウトも利用可能になります。
-                            </p>
-                            
-                            <div style={{ display: 'flex', gap: '1rem', marginBottom: '1rem' }}>
-                                <button 
-                                    onClick={() => setIsLoginMode(true)}
-                                    style={{ flex: 1, padding: '0.8rem', borderBottom: isLoginMode ? '3px solid var(--smash-yellow)' : '3px solid #333', background: 'none', color: isLoginMode ? 'white' : 'var(--text-muted)', fontWeight: 'bold', cursor: 'pointer', transition: 'all 0.2s' }}
-                                >
-                                    ログイン
-                                </button>
-                                <button 
-                                    onClick={() => setIsLoginMode(false)}
-                                    style={{ flex: 1, padding: '0.8rem', borderBottom: !isLoginMode ? '3px solid var(--smash-yellow)' : '3px solid #333', background: 'none', color: !isLoginMode ? 'white' : 'var(--text-muted)', fontWeight: 'bold', cursor: 'pointer', transition: 'all 0.2s' }}
-                                >
-                                    新規作成
-                                </button>
-                            </div>
+                        <button onClick={() => { if (window.confirm('ログアウトしますか？')) logout(); }} className="btn btn--ghost btn--sm">
+                            <LogOut size={15} /> ログアウト
+                        </button>
+                    </div>
+                ) : (
+                    <>
+                        <p className="card__note">
+                            アカウントを作成（ログイン）すると、PCとスマホ間で戦績データが自動的に同期されます。
+                            OBSでの配信レイアウトも利用可能になります。
+                        </p>
 
-                            <form onSubmit={handleAuthSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                                {authError && (
-                                    <div style={{ backgroundColor: 'rgba(255, 0, 0, 0.1)', color: 'var(--lose-color)', padding: '1rem', border: '1px solid var(--lose-color)', borderRadius: '4px', fontWeight: 'bold' }}>
-                                        {authError}
-                                    </div>
-                                )}
-                                <div>
-                                    <label style={{ display: 'block', color: 'var(--text-muted)', marginBottom: '0.5rem', fontSize: '0.9rem' }}>ID (ニックネーム)</label>
-                                    <input 
-                                        type="text" 
-                                        placeholder="例: smash_player_1"
-                                        value={nickname}
-                                        onChange={(e) => setNickname(e.target.value)}
-                                        required
-                                        style={{ width: '100%', padding: '1rem', background: '#111', color: 'white', border: '1px solid #444', fontSize: '1.1rem' }}
-                                    />
-                                </div>
-                                <div>
-                                    <label style={{ display: 'block', color: 'var(--text-muted)', marginBottom: '0.5rem', fontSize: '0.9rem' }}>パスワード (4文字以上)</label>
-                                    <input 
-                                        type="password" 
-                                        placeholder="••••••••"
-                                        value={password}
-                                        onChange={(e) => setPassword(e.target.value)}
-                                        required
-                                        minLength={4}
-                                        style={{ width: '100%', padding: '1rem', background: '#111', color: 'white', border: '1px solid #444', fontSize: '1.1rem' }}
-                                    />
-                                </div>
-                                <button 
-                                    type="submit" 
-                                    disabled={isLoading}
-                                    className="btn-smash" 
-                                    style={{ background: 'var(--smash-yellow)', color: 'black', marginTop: '1rem', padding: '1rem', opacity: isLoading ? 0.7 : 1 }}
-                                >
-                                    <div style={{ transform: 'skewX(20deg)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
-                                        {isLoginMode ? <LogIn size={20} /> : <UserPlus size={20} />}
-                                        {isLoading ? '処理中...' : (isLoginMode ? 'ログイン' : 'アカウントを作成してログイン')}
-                                    </div>
-                                </button>
-                            </form>
+                        <div className="tabs" role="tablist">
+                            <button role="tab" aria-selected={isLoginMode} className={`tabs__btn ${isLoginMode ? 'is-on' : ''}`} onClick={() => setIsLoginMode(true)}>
+                                ログイン
+                            </button>
+                            <button role="tab" aria-selected={!isLoginMode} className={`tabs__btn ${!isLoginMode ? 'is-on' : ''}`} onClick={() => setIsLoginMode(false)}>
+                                新規作成
+                            </button>
                         </div>
+
+                        <form onSubmit={handleAuthSubmit} className="form">
+                            {authError && <div className="notice notice--error">{authError}</div>}
+                            <label className="field">
+                                <span>ID（ニックネーム）</span>
+                                <input
+                                    className="input"
+                                    type="text"
+                                    placeholder="例: smash_player_1"
+                                    value={nickname}
+                                    onChange={(e) => setNickname(e.target.value)}
+                                    autoComplete="username"
+                                    required
+                                />
+                            </label>
+                            <label className="field">
+                                <span>パスワード（4文字以上）</span>
+                                <input
+                                    className="input"
+                                    type="password"
+                                    placeholder="••••••••"
+                                    value={password}
+                                    onChange={(e) => setPassword(e.target.value)}
+                                    autoComplete={isLoginMode ? 'current-password' : 'new-password'}
+                                    required
+                                    minLength={4}
+                                />
+                            </label>
+                            <button type="submit" disabled={isLoading} className="btn btn--primary btn--lg">
+                                {isLoginMode ? <LogIn size={18} /> : <UserPlus size={18} />}
+                                {isLoading ? '処理中...' : (isLoginMode ? 'ログイン' : 'アカウントを作成してログイン')}
+                            </button>
+                        </form>
+                    </>
+                )}
+            </section>
+
+            {/* OBS */}
+            {auth && (
+                <section className="card">
+                    <h2 className="card__title"><Monitor size={17} /> OBS配信用オーバーレイ</h2>
+                    <p className="card__note">
+                        OBSのブラウザソースに以下のURLを設定すると、戦績がリアルタイムで表示されます。
+                    </p>
+                    <div className="obs-url">
+                        <input className="input" type={showObsUrl ? 'text' : 'password'} readOnly value={obsUrl} />
+                        <button onClick={() => setShowObsUrl(!showObsUrl)} className="btn btn--ghost" aria-label={showObsUrl ? 'URLを隠す' : 'URLを表示'}>
+                            {showObsUrl ? <EyeOff size={18} /> : <Eye size={18} />}
+                        </button>
+                        <button onClick={copyObsUrl} className="btn btn--primary">
+                            <Copy size={17} /> コピー
+                        </button>
+                    </div>
+                    <p className="card__note is-warn">
+                        ※このURLを知っていれば誰でもあなたの戦績を見ることができます。第三者には教えないでください。
+                    </p>
+                </section>
+            )}
+
+            {/* Wallpaper */}
+            <section className="card">
+                <h2 className="card__title"><Image size={17} /> 壁紙</h2>
+                <p className="card__note">
+                    標準では、今の段位の色に合わせた背景になります。好きな画像を奥に敷くこともできます。
+                </p>
+                <div className="wallpapers">
+                    <button
+                        className={`wallpaper wallpaper--none ${wallpaper === 'none' ? 'is-active' : ''}`}
+                        onClick={() => onWallpaperChange('none')}
+                    >
+                        <span className="wallpaper__thumb"><Ban size={20} /></span>
+                        <span className="wallpaper__name">なし（標準）</span>
+                    </button>
+                    {WALLPAPERS.map(bg => (
+                        <button
+                            key={bg.id}
+                            className={`wallpaper ${wallpaper === bg.url ? 'is-active' : ''}`}
+                            onClick={() => onWallpaperChange(bg.url)}
+                        >
+                            <img className="wallpaper__thumb" src={bg.url} alt="" loading="lazy" />
+                            <span className="wallpaper__name">{bg.name}</span>
+                        </button>
+                    ))}
+                    {isCustomWallpaper && (
+                        <button className="wallpaper is-active" onClick={handleBgUploadClick}>
+                            <img className="wallpaper__thumb" src={wallpaper} alt="" />
+                            <span className="wallpaper__name">カスタム画像</span>
+                        </button>
                     )}
                 </div>
-            </div>
 
-            <div className="smash-divider" />
-
-            {/* Background Settings */}
-            <div className="stat-card" style={{ borderBottomColor: 'var(--smash-yellow)' }}>
-                <h2 className="section-title" style={{ borderColor: 'var(--smash-yellow)', marginTop: 0 }}>
-                    <Image size={24} style={{ marginRight: '0.5rem', color: 'var(--smash-yellow)' }} />
-                    背景画像の変更
-                </h2>
-                <div style={{ padding: '0.5rem 0', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: '0.8rem' }}>
-                        {backgrounds.map(bg => (
-                            <div
-                                key={bg.id}
-                                onClick={() => onBackgroundChange(bg.url)}
-                                style={{
-                                    border: backgroundImage === bg.url ? '3px solid var(--smash-yellow)' : '3px solid transparent',
-                                    borderRadius: '8px',
-                                    overflow: 'hidden',
-                                    cursor: 'pointer',
-                                    transition: 'all 0.2s',
-                                    transform: backgroundImage === bg.url ? 'scale(1.03)' : 'scale(1)',
-                                    boxShadow: backgroundImage === bg.url ? '0 0 15px rgba(255,204,0,0.5)' : 'none'
-                                }}
-                            >
-                                <img src={bg.url} alt={bg.name} loading="lazy" style={{ width: '100%', height: '80px', objectFit: 'cover', display: 'block' }} />
-                                <div style={{ padding: '0.4rem', backgroundColor: '#111', color: 'white', fontSize: '0.8rem', textAlign: 'center', fontWeight: 'bold', lineHeight: 1.3 }}>
-                                    {bg.name}
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-
-                    <div style={{ marginTop: '1rem', borderTop: '2px solid #333', paddingTop: '1.5rem' }}>
-                        <h3 style={{ color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
-                            <Monitor size={20} color="var(--text-muted)" /> カスタム画像アップロード
-                        </h3>
-                        <input type="file" accept="image/*" ref={bgUploadRef} style={{ display: 'none' }} onChange={handleBgFileChange} />
-                        <button className="btn-smash" onClick={handleBgUploadClick} style={{ background: '#444', clipPath: 'none', padding: '0.8rem 1.5rem' }}>
-                            <div style={{ transform: 'skewX(20deg)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                <Upload size={20} /> 画像を選ぶ
-                            </div>
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            <div className="smash-divider" />
+                <input type="file" accept="image/*" ref={bgUploadRef} hidden onChange={handleBgFileChange} />
+                <button className="btn btn--ghost" onClick={handleBgUploadClick}>
+                    <Upload size={17} /> 自分の画像を使う
+                </button>
+            </section>
 
             {/* Local Backup */}
-            <div className="stat-card" style={{ borderBottomColor: 'var(--win-color)' }}>
-                <h2 className="section-title" style={{ borderColor: 'var(--win-color)', marginTop: 0 }}>
-                    <Database size={24} style={{ marginRight: '0.5rem', color: 'var(--win-color)' }} />
-                    ローカル バックアップ
-                </h2>
-                <div style={{ padding: '0.5rem 0', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                    <p style={{ color: 'var(--text-muted)' }}>ローカルPCに現在のすべての対戦記録をJSONファイルとして保存、または復元します。</p>
-                    <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
-                        <button onClick={handleExport} className="btn-smash" style={{ background: 'var(--win-color)', flex: '1 1 220px' }}>
-                            <div style={{ transform: 'skewX(20deg)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
-                                <Download size={20} />PCへ保存 (エクスポート)
-                            </div>
-                        </button>
-                        <input type="file" accept=".json" onChange={handleFileChange} ref={fileInputRef} style={{ display: 'none' }} />
-                        <button onClick={handleImportClick} className="btn-smash" style={{ background: '#333', flex: '1 1 220px' }}>
-                            <div style={{ transform: 'skewX(20deg)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
-                                <Upload size={20} />PCから復元 (インポート)
-                            </div>
-                        </button>
-                    </div>
+            <section className="card">
+                <h2 className="card__title"><Database size={17} /> バックアップ</h2>
+                <p className="card__note">
+                    現在のすべての対戦記録（{history.length.toLocaleString()}件）をJSONファイルとして保存、または復元します。
+                </p>
+                <div className="btn-row">
+                    <button onClick={handleExport} className="btn btn--primary">
+                        <Download size={17} /> ファイルに保存（エクスポート）
+                    </button>
+                    <input type="file" accept=".json" onChange={handleFileChange} ref={fileInputRef} hidden />
+                    <button onClick={handleImportClick} className="btn btn--ghost">
+                        <Upload size={17} /> ファイルから復元（インポート）
+                    </button>
                 </div>
-            </div>
+            </section>
 
+            {/* データの出どころ */}
+            <section className="card">
+                <h2 className="card__title"><Crown size={17} /> VIPボーダーと段位について</h2>
+                <dl className="facts">
+                    <div>
+                        <dt>VIPボーダー（推定）</dt>
+                        <dd>{vipBorder.border.toLocaleString()}</dd>
+                    </div>
+                    <div>
+                        <dt>確認日</dt>
+                        <dd>{formatCheckedAt()}</dd>
+                    </div>
+                </dl>
+                <p className="card__note">
+                    {vipBorder.note}
+                    「神」「魔境」などの段位も同じサイトの独自定義で、ボーダーの更新に合わせて自動で動きます。
+                    出典：
+                    <a href={vipBorder.sourceUrl} target="_blank" rel="noreferrer">
+                        {vipBorder.sourceName} <ExternalLink size={12} />
+                    </a>
+                </p>
+            </section>
         </div>
     );
 }

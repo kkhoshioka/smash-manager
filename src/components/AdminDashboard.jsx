@@ -34,105 +34,67 @@ export default function AdminDashboard({ auth }) {
 
     if (isLoading) {
         return (
-            <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
-                <RefreshCw className="spin" size={32} style={{ marginBottom: '1rem', color: 'var(--smash-yellow)' }} />
-                <p>グローバルデータを集計中...</p>
+            <div className="loading">
+                <div className="loading__spinner" />
+                <span>グローバルデータを集計中...</span>
             </div>
         );
     }
 
     if (error) {
         return (
-            <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--lose-color)' }}>
-                <h3>エラーが発生しました</h3>
-                <p>{error}</p>
-                <button onClick={fetchAdminStats} className="btn-smash" style={{ marginTop: '1rem' }}>再試行</button>
+            <div className="empty">
+                <p>エラーが発生しました：{error}</p>
+                <button onClick={fetchAdminStats} className="btn btn--primary">再試行</button>
             </div>
         );
     }
 
     return (
-        <div className="animate-enter" style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
-            <div style={{ backgroundColor: 'rgba(255, 204, 0, 0.1)', border: '1px solid var(--smash-yellow)', padding: '1.5rem', borderRadius: '8px' }}>
-                <h2 style={{ color: 'var(--smash-yellow)', display: 'flex', alignItems: 'center', gap: '0.5rem', margin: 0 }}>
-                    <Trophy size={24} /> 管理者ダッシュボード
-                </h2>
-                <p style={{ color: 'var(--text-muted)', marginTop: '0.5rem', fontSize: '0.9rem' }}>
-                    アプリ全体（全ユーザー合算）の戦績データ・統計情報を表示しています。
-                </p>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
-                <div className="stat-card" style={{ padding: '1.5rem', borderBottomColor: '#00ccff' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#00ccff', marginBottom: '0.5rem' }}>
-                        <Users size={20} />
-                        <h3 style={{ margin: 0 }}>総ユーザー数</h3>
+        <div className="settings">
+            <section className="card">
+                <h2 className="card__title"><Trophy size={17} /> 管理者ダッシュボード</h2>
+                <p className="card__note">アプリ全体（全ユーザー合算）の戦績データ・統計情報を表示しています。</p>
+                <div className="kpis">
+                    <div className="kpi">
+                        <span className="kpi__label"><Users size={14} /> 総ユーザー数</span>
+                        <span className="kpi__value">{stats?.totalUsers || 0}</span>
+                        <span className="kpi__sub">人</span>
                     </div>
-                    <div style={{ fontSize: '2.5rem', fontWeight: 'bold', color: 'white' }}>
-                        {stats?.totalUsers || 0} <span style={{ fontSize: '1rem', color: 'var(--text-muted)' }}>人</span>
+                    <div className="kpi">
+                        <span className="kpi__label"><Swords size={14} /> 総記録試合数</span>
+                        <span className="kpi__value">{stats?.totalMatches?.toLocaleString() || 0}</span>
+                        <span className="kpi__sub">試合</span>
                     </div>
                 </div>
+            </section>
 
-                <div className="stat-card" style={{ padding: '1.5rem', borderBottomColor: 'var(--win-color)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--win-color)', marginBottom: '0.5rem' }}>
-                        <Swords size={20} />
-                        <h3 style={{ margin: 0 }}>総記録試合数</h3>
-                    </div>
-                    <div style={{ fontSize: '2.5rem', fontWeight: 'bold', color: 'white' }}>
-                        {stats?.totalMatches?.toLocaleString() || 0} <span style={{ fontSize: '1rem', color: 'var(--text-muted)' }}>試合</span>
-                    </div>
-                </div>
-            </div>
-
-            <div className="stat-card" style={{ borderBottomColor: 'var(--smash-yellow)' }}>
-                <h2 className="section-title" style={{ borderColor: 'var(--smash-yellow)', marginTop: 0 }}>
-                    <Activity size={24} style={{ marginRight: '0.8rem', color: 'var(--smash-yellow)' }} />
-                    グローバル使用率ランキング (TOP10)
-                </h2>
-                <div style={{ padding: '1rem' }}>
-                    {stats?.popularFighters?.length > 0 ? (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                            {stats.popularFighters.map((item, index) => {
-                                const fObj = fighters.find(f => f.id === item.fighter) || fighters.find(f => f.name === item.fighter);
-                                const displayName = fObj ? fObj.name : item.fighter;
-                                const displayImg = fObj ? fObj.imageUrl : `/fighters/${item.fighter}.png`;
-                                return (
-                                <div key={item.fighter} style={{ 
-                                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', 
-                                    padding: '0.8rem', backgroundColor: '#1a1e29', borderRadius: '4px',
-                                    borderLeft: `4px solid ${index < 3 ? 'var(--smash-yellow)' : '#333'}`
-                                }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                                        <span style={{ 
-                                            fontWeight: 'bold', 
-                                            color: index === 0 ? 'gold' : index === 1 ? 'silver' : index === 2 ? '#cd7f32' : 'var(--text-muted)' 
-                                        }}>
-                                            #{index + 1}
-                                        </span>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                            <img src={displayImg} alt="" style={{ width: '32px', height: '32px', objectFit: 'contain' }} onError={(e) => { e.target.style.display = 'none'; }} />
-                                            <span style={{ fontWeight: 'bold', color: 'white' }}>{displayName}</span>
-                                        </div>
-                                    </div>
-                                    <div style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>
-                                        {item.count.toLocaleString()} 回
-                                    </div>
+            <section className="card matchup-list is-neutral">
+                <h2 className="card__title"><Activity size={17} /> グローバル使用率ランキング (TOP10)</h2>
+                {stats?.popularFighters?.length > 0 ? (
+                    <div className="matchup-list__rows">
+                        {stats.popularFighters.map((item, index) => {
+                            const fObj = fighters.find(f => f.id === item.fighter) || fighters.find(f => f.name === item.fighter);
+                            const displayName = fObj ? fObj.name : item.fighter;
+                            const displayImg = fObj ? fObj.imageUrl : `/fighters/${item.fighter}.png`;
+                            return (
+                                <div key={item.fighter} className="matchup-row">
+                                    <span className="matchup-row__rank">{index + 1}</span>
+                                    <img src={displayImg} alt="" onError={(e) => { e.target.style.display = 'none'; }} />
+                                    <span className="matchup-row__name">{displayName}</span>
+                                    <span className="matchup-row__rate">{item.count.toLocaleString()} 回</span>
                                 </div>
-                            )})}
-                        </div>
-                    ) : (
-                        <p style={{ color: 'var(--text-muted)', textAlign: 'center' }}>データがありません</p>
-                    )}
-                </div>
-            </div>
-
-            <div style={{ textAlign: 'center' }}>
-                <button onClick={fetchAdminStats} className="btn-smash" style={{ background: '#333', padding: '0.8rem 2rem' }}>
-                    <div style={{ transform: 'skewX(20deg)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        <RefreshCw size={16} /> 最新データに更新
+                            );
+                        })}
                     </div>
-                </button>
-            </div>
+                ) : (
+                    <p className="empty">データがありません</p>
+                )}
+            </section>
+
+            <button onClick={fetchAdminStats} className="btn btn--ghost btn--center">
+                <RefreshCw size={16} /> 最新データに更新
+            </button>
         </div>
     );
 }

@@ -1,6 +1,7 @@
 import React, { useMemo, useEffect, useState } from 'react';
 import { fighters } from '../data/fighters';
 import { Flame, Skull } from 'lucide-react';
+import { getRankInfo, rankFullName } from '../data/gspRanks';
 
 export default function ObsOverlay() {
     const [history, setHistory] = useState([]);
@@ -81,6 +82,8 @@ export default function ObsOverlay() {
         if (latestWithGsp) return latestWithGsp.gsp;
         return prefs.fighterGsp?.[currentMyFighter] || null;
     }, [filteredHistory, currentMyFighter, prefs.fighterGsp]);
+
+    const currentRank = useMemo(() => getRankInfo(latestGsp)?.rank, [latestGsp]);
 
     const highestGsp = useMemo(() => {
         if (!currentMyFighter) return null;
@@ -178,6 +181,12 @@ export default function ObsOverlay() {
                         <div className="obs-value" style={{ color: 'var(--smash-yellow)' }}>
                             {latestGsp ? latestGsp.toLocaleString() : '-'}
                         </div>
+                        {currentRank && (
+                            <div className="obs-rank" data-tier={currentRank.tier}>
+                                {currentRank.dan}段{currentRank.unit === '段' ? '' : currentRank.unit}
+                                <span>{rankFullName(currentRank)}</span>
+                            </div>
+                        )}
                     </div>
                     <div>
                         <div className="obs-subtitle" style={{ color: 'var(--text-muted)' }}>最高世界戦闘力</div>

@@ -13,8 +13,8 @@ export default defineConfig({
         name: 'Smash Bros SP Manager',
         short_name: 'SmashApp',
         description: 'Super Smash Bros SP Match Logger and Stats Tracker',
-        theme_color: '#1a1e29',
-        background_color: '#1a1e29',
+        theme_color: '#07080c',
+        background_color: '#07080c',
         display: 'standalone',
         icons: [
           {

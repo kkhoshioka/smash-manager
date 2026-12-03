@@ -1,13 +1,46 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useMatchHistory } from '../hooks/useMatchHistory';
 import { fighters } from '../data/fighters';
-import { Crown, Skull, ChevronDown, ChevronUp, User, Swords, Settings, Search, Crosshair, Flame, AlertTriangle } from 'lucide-react';
-import VipBorderGauge from './VipBorderGauge';
+import { Crown, Skull, Search, Crosshair, Flame, AlertTriangle, Repeat, X, Check, ChevronsUp } from 'lucide-react';
+import RankCard from './RankCard';
+import RankEmblem from './RankEmblem';
 import FighterHoverCard from './FighterHoverCard';
 import KillMoveChips from './KillMoveChips';
 import { countsToList, rankMoves } from '../data/killMoves';
 import { getLatestGsp } from '../data/vipBorder';
 import { checkGsp, checkResultMismatch, describeGspWarning } from '../data/gspCheck';
+import { getRankInfo, rankFullName } from '../data/gspRanks';
+import { useRankTheme } from '../hooks/useRankTheme';
+
+/** マウスで操作する端末かどうか。スマホで検索欄に自動フォーカスすると毎回キーボードが出て邪魔になる */
+const HAS_FINE_POINTER = typeof window !== 'undefined' && window.matchMedia?.('(pointer: fine)').matches;
+
+/** PC では検索欄にカーソルを入れておく。ただし、そのせいで画面が勝手にスクロールしないようにする */
+const focusWithoutScroll = (el) => {
+    if (el && HAS_FINE_POINTER) el.focus({ preventScroll: true });
+};
+
+/** ルールの選択肢を横並びのボタンで選ぶ */
+function Segmented({ label, value, options, onChange }) {
+    return (
+        <div className="seg">
+            <span className="seg__label">{label}</span>
+            <div className="seg__options" role="group" aria-label={label}>
+                {options.map(o => (
+                    <button
+                        type="button"
+                        key={o.value}
+                        className={`seg__btn ${value === o.value ? 'is-on' : ''}`}
+                        aria-pressed={value === o.value}
+                        onClick={() => onChange(o.value)}
+                    >
+                        {o.label}
+                    </button>
+                ))}
+            </div>
+        </div>
+    );
+}
 
 
 /**
@@ -37,41 +70,38 @@ function FighterGrid({
         e.target.parentElement.textContent = f.name.substring(0, 2);
     };
 
+    /** 相手として選ぶときは、対面の勝率を小さな色バーで添える（3戦以上ある相手だけ） */
+    const tile = (f, hot) => {
+        const record = mode === 'opponent' ? matchupByOpponent[f.id] : null;
+        const tone = record && record.total >= 3 ? (record.winRate >= 50 ? 'is-good' : 'is-bad') : '';
+        return (
+            <button
+                key={hot ? `freq-${f.id}` : f.id}
+                className={`fighter-tile ${selectedId === f.id ? 'is-selected' : ''} ${hot ? 'is-hot' : ''} ${tone}`}
+                onClick={() => onSelect(f)}
+                onMouseEnter={(e) => onIconEnter(e, f, mode)}
+                onFocus={(e) => onIconEnter(e, f, mode)}
+                onBlur={onIconLeave}
+                aria-label={f.name}
+            >
+                <img src={f.imageUrl} alt={f.name} loading="lazy" onError={(e) => handleImgError(e, f)} />
+                {hot && <span className="fighter-tile__hot"><Flame size={10} /></span>}
+            </button>
+        );
+    };
+
+    const showHot = showRecent && !fighterSearch && frequentOpponents.length > 0;
+
     return (
         <div className="fighter-grid" onMouseLeave={onIconLeave}>
-            {showRecent && !fighterSearch && frequentOpponents.map(f => (
-                <button
-                    key={`freq-${f.id}`}
-                    className={`fighter-icon-btn ${selectedId === f.id ? 'selected' : ''}`}
-                    onClick={() => onSelect(f)}
-                    onMouseEnter={(e) => onIconEnter(e, f, mode)}
-                    onFocus={(e) => onIconEnter(e, f, mode)}
-                    onBlur={onIconLeave}
-                    aria-label={f.name}
-                    style={selectedId === f.id ? { borderColor: 'var(--smash-yellow)' } : { borderColor: 'var(--smash-red)' }}
-                >
-                    <img src={f.imageUrl} alt={f.name} loading="lazy" onError={(e) => handleImgError(e, f)} />
-                    <div className="fighter-hot-badge">HOT</div>
-                </button>
-            ))}
+            {showHot && frequentOpponents.map(f => tile(f, true))}
+            {showHot && <div className="fighter-grid__divider"><span>すべてのファイター</span></div>}
 
-            {showRecent && !fighterSearch && frequentOpponents.length > 0 && (
-                <div className="fighter-grid__divider" />
+            {gridFighters.map(f => tile(f, false))}
+
+            {gridFighters.length === 0 && (
+                <div className="fighter-grid__empty">「{fighterSearch}」に当てはまるファイターはいません</div>
             )}
-
-            {gridFighters.map(f => (
-                <button
-                    key={f.id}
-                    className={`fighter-icon-btn ${selectedId === f.id ? 'selected' : ''}`}
-                    onClick={() => onSelect(f)}
-                    onMouseEnter={(e) => onIconEnter(e, f, mode)}
-                    onFocus={(e) => onIconEnter(e, f, mode)}
-                    onBlur={onIconLeave}
-                    aria-label={f.name}
-                >
-                    <img src={f.imageUrl} alt={f.name} loading="lazy" onError={(e) => handleImgError(e, f)} />
-                </button>
-            ))}
 
             {hoveredFighter && (
                 <FighterHoverCard
@@ -89,7 +119,8 @@ export default function MatchLogger() {
     const { addMatch, prefs, setPrefs, history } = useMatchHistory();
     const [selectedOpponent, setSelectedOpponent] = useState(null);
 
-    const [showExtras, setShowExtras] = useState(true);
+    // 記録した直後に出す結果の表示（{ result, delta, rankUp }）
+    const [toast, setToast] = useState(null);
     const [gsp, setGsp] = useState('');
     const [notes, setNotes] = useState('');
     const [rules, setRules] = useState(prefs.rules || { stock: 3, time: 7, stage: '戦場タイプ' });
@@ -215,6 +246,20 @@ export default function MatchLogger() {
         return getLatestGsp(prefs.lastMyFighter, prefs, history);
     }, [gsp, prefs, history]);
 
+    // アプリ全体の色を、今の段位に合わせる
+    const rankInfo = useMemo(() => getRankInfo(gaugeGsp), [gaugeGsp]);
+    useRankTheme(rankInfo?.rank.tier);
+
+    useEffect(() => {
+        if (!toast) return undefined;
+        const timer = setTimeout(() => setToast(null), toast.rankUp ? 5000 : 2600);
+        return () => clearTimeout(timer);
+    }, [toast]);
+
+    /** 入力中の戦闘力と前回の差（入力途中の短い値では出さない） */
+    const typedGsp = gsp ? parseInt(gsp, 10) : null;
+    const gspDelta = typedGsp >= 1000000 && previousGsp ? typedGsp - previousGsp : null;
+
     const frequentOpponents = useMemo(() => {
         const counts = {};
         history.forEach(m => {
@@ -231,7 +276,7 @@ export default function MatchLogger() {
         if (!fighterSearch) return fighters;
         return fighters.filter(f =>
             f.name.includes(fighterSearch) ||
-            f.name.toLowerCase().includes(fighterSearch.toLowerCase())
+            f.enName.toLowerCase().includes(fighterSearch.toLowerCase())
         );
     }, [fighterSearch]);
 
@@ -358,6 +403,17 @@ export default function MatchLogger() {
             opponentKillMoves: finalOpponentKillMoves
         });
 
+        // 記録できたことと、戦闘力の増減・昇格をその場で知らせる
+        const savedGsp = gsp ? parseInt(gsp, 10) : null;
+        const before = getRankInfo(previousGsp);
+        const after = getRankInfo(savedGsp);
+        setToast({
+            result,
+            opponentName: selectedOpponent.name,
+            delta: savedGsp && previousGsp ? savedGsp - previousGsp : null,
+            rankUp: before && after && after.index > before.index ? after.rank : null
+        });
+
         // Ensure we save the latest GSP immediately.
         if (gsp) {
             setPrefs(p => ({
@@ -372,6 +428,8 @@ export default function MatchLogger() {
         setSelectedOpponent(null);
         setPrefs(p => ({ ...p, currentOpponentForObs: null }));
         setFighterSearch('');
+        // 次の試合をすぐ始められるよう、段位と相手選びが見える位置に戻す
+        window.scrollTo({ top: 0, behavior: 'smooth' });
         // Clear input so the updated placeholder shows the new latest GSP
         setGsp('');
         setNotes('');
@@ -402,169 +460,184 @@ export default function MatchLogger() {
 
     const clearHover = useCallback(() => setHoveredFighter(null), []);
 
+    const saveFighterGsp = (value) => {
+        if (!prefs.lastMyFighter) return;
+        setPrefs(p => ({
+            ...p,
+            fighterGsp: { ...(p.fighterGsp || {}), [prefs.lastMyFighter]: value }
+        }));
+    };
+
+    // 相手を選んだら、対面成績が見える位置まで戻す（一覧の下の方で選ぶと、入力欄を通り過ぎてしまうため）
+    const opponentSectionRef = useRef(null);
+    const selectOpponent = (f) => {
+        setSelectedOpponent(f);
+        setPrefs(p => ({ ...p, currentOpponentForObs: f.id }));
+        setFighterSearch('');
+        setHoveredFighter(null);
+        requestAnimationFrame(() => {
+            opponentSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+    };
+
+    const clearOpponent = () => {
+        setSelectedOpponent(null);
+        setPrefs(p => ({ ...p, currentOpponentForObs: null }));
+    };
+
+    const stockMax = typeof rules.stock === 'number' ? rules.stock : 3;
+    const streakLevel = streakInfo.count >= 5 ? 'is-hot' : streakInfo.count >= 2 ? 'is-warm' : '';
+    const canRecord = !isSelectingMine && !!selectedOpponent;
+
+    const gridProps = {
+        fighters: filteredFighters,
+        frequentOpponents,
+        fighterSearch,
+        onIconEnter: handleIconEnter,
+        onIconLeave: clearHover,
+        hoveredFighter,
+        matchupByOpponent,
+        statsByMyFighter,
+        myFighterName: myFighterObj?.name
+    };
+
     return (
-        <div className="match-logger animate-enter">
+        <div className="log">
 
-            {/* 画面が広いときは、この塊が左カラムになる */}
-            <div className="logger-main">
-
-            <div className="logger-top">
-                {/* My Fighter Section */}
-                <div className="logger-fighter is-mine">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-                        <h2 className="section-title" style={{ borderColor: 'var(--smash-yellow)', margin: 0 }}>
-                            <User size={24} style={{ marginRight: '0.5rem', color: 'var(--smash-yellow)' }} />
-                            使用ファイター
-                        </h2>
-                        {myFighterObj && !isSelectingMine && (
-                            <button
-                                onClick={() => setIsSelectingMine(true)}
-                                style={{ color: 'var(--text-muted)', fontSize: '1rem', textDecoration: 'underline' }}
-                            >
-                                変更
-                            </button>
-                        )}
-                    </div>
-
-                    {isSelectingMine ? (
-                        <div className="animate-enter">
-                            <div className="search-field">
-                                <Search size={18} className="search-icon" />
-                                <input
-                                    type="text"
-                                    className="search-input"
-                                    placeholder="キャラクターを検索..."
-                                    value={fighterSearch}
-                                    onChange={(e) => setFighterSearch(e.target.value)}
-                                />
-                            </div>
-                            <FighterGrid
-                                mode="mine"
-                                fighters={filteredFighters}
-                                frequentOpponents={frequentOpponents}
-                                fighterSearch={fighterSearch}
-                                onIconEnter={handleIconEnter}
-                                onIconLeave={clearHover}
-                                hoveredFighter={hoveredFighter}
-                                matchupByOpponent={matchupByOpponent}
-                                statsByMyFighter={statsByMyFighter}
-                                myFighterName={myFighterObj?.name}
-                                selectedId={prefs.lastMyFighter}
-                                onSelect={(f) => {
-                                    setPrefs(p => ({ ...p, lastMyFighter: f.id }));
-                                    setIsSelectingMine(false);
-                                    setFighterSearch('');
-                                    setMyKillCounts({});
-                                }}
+            {/* ── 使用ファイターと段位 ── */}
+            <section className="hero">
+                {isSelectingMine ? (
+                    <div className="picker">
+                        <div className="picker__head">
+                            <h2 className="card__title">使用ファイターを選ぶ</h2>
+                            {myFighterObj && (
+                                <button className="btn btn--ghost btn--sm" onClick={() => { setIsSelectingMine(false); setFighterSearch(''); }}>
+                                    <X size={15} /> やめる
+                                </button>
+                            )}
+                        </div>
+                        <div className="search-field">
+                            <Search size={18} className="search-icon" />
+                            <input
+                                type="text"
+                                className="search-input"
+                                placeholder="ファイターを検索..."
+                                value={fighterSearch}
+                                onChange={(e) => setFighterSearch(e.target.value)}
                             />
                         </div>
-                    ) : (
-                        <div className="vs-badge-container" style={{ border: '2px solid var(--smash-yellow)' }}>
-                            <img className="fighter-portrait" src={myFighterObj?.imageUrl} alt={myFighterObj?.name} onError={(e) => e.target.style.display = 'none'} />
-                            <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                <span className="fighter-name">
-                                    {myFighterObj?.name || '未選択'}
-                                </span>
+                        <FighterGrid
+                            {...gridProps}
+                            mode="mine"
+                            selectedId={prefs.lastMyFighter}
+                            onSelect={(f) => {
+                                setPrefs(p => ({ ...p, lastMyFighter: f.id }));
+                                setIsSelectingMine(false);
+                                setFighterSearch('');
+                                setMyKillCounts({});
+                            }}
+                        />
+                    </div>
+                ) : (
+                    <>
+                        <div className="hero__fighter">
+                            <div className="hero__portrait">
+                                <img src={myFighterObj?.imageUrl} alt={myFighterObj?.name} onError={(e) => e.target.style.display = 'none'} />
+                            </div>
+                            <div className="hero__id">
+                                <span className="eyebrow">使用ファイター</span>
+                                <span className="hero__name">{myFighterObj?.name || '未選択'}</span>
                                 {streakInfo.count > 0 && (
-                                    <span style={{
-                                        color: streakInfo.type === 'win'
-                                            ? (streakInfo.count >= 5 ? '#ff00ff' : streakInfo.count >= 2 ? '#ffcc00' : 'var(--win-color)')
-                                            : (streakInfo.count >= 5 ? '#ff3300' : streakInfo.count >= 2 ? '#ff6666' : 'var(--lose-color)'),
-                                        fontWeight: '900',
-                                        fontSize: streakInfo.count >= 10 ? 'clamp(1.4rem, 6vw, 2.6rem)' : streakInfo.count >= 5 ? 'clamp(1.25rem, 5vw, 2.1rem)' : 'clamp(1.05rem, 4vw, 1.6rem)',
-                                        marginTop: '0.2rem',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        gap: '0.4rem',
-                                        lineHeight: 1.2,
-                                        flexWrap: 'wrap',
-                                        animation: streakInfo.count >= 5 ? 'pulse 0.5s infinite' : streakInfo.count >= 2 ? 'pulse 1s infinite' : 'pulse 2s infinite',
-                                        textShadow: streakInfo.type === 'win'
-                                            ? (streakInfo.count >= 5 ? '0 0 10px #ff00ff, 2px 2px 0 #000' : streakInfo.count >= 2 ? '0 0 10px #ffcc00, 2px 2px 0 #000' : '2px 2px 0 #000')
-                                            : (streakInfo.count >= 5 ? '0 0 10px #ff3300, 2px 2px 0 #000' : streakInfo.count >= 2 ? '0 0 10px #ff6666, 2px 2px 0 #000' : '2px 2px 0 #000'),
-                                        transition: 'all 0.3s'
-                                    }}>
-                                        {streakInfo.type === 'win' ? (
-                                            <>
-                                                <Flame size={streakInfo.count >= 5 ? 32 : streakInfo.count >= 2 ? 28 : 24}
-                                                    color={streakInfo.count >= 5 ? '#ff00ff' : streakInfo.count >= 2 ? '#ffcc00' : 'var(--win-color)'} />
-                                                現在 {streakInfo.count} 連勝中！
-                                            </>
-                                        ) : (
-                                            <>
-                                                <Skull size={streakInfo.count >= 5 ? 32 : streakInfo.count >= 2 ? 28 : 24}
-                                                    color={streakInfo.count >= 5 ? '#ff3300' : streakInfo.count >= 2 ? '#ff6666' : 'var(--lose-color)'} />
-                                                現在 {streakInfo.count} 連敗中！
-                                            </>
-                                        )}
+                                    <span className={`streak streak--${streakInfo.type === 'win' ? 'win' : 'lose'} ${streakLevel}`}>
+                                        {streakInfo.type === 'win' ? <Flame size={15} /> : <Skull size={15} />}
+                                        <b>{streakInfo.count}</b>{streakInfo.type === 'win' ? '連勝中' : '連敗中'}
                                     </span>
                                 )}
                             </div>
-                        </div>
-                    )}
-
-                    {!isSelectingMine && myFighterObj && (
-                        <VipBorderGauge gsp={gaugeGsp} />
-                    )}
-                </div>
-
-                {/* Action Buttons */}
-                {!isSelectingMine && (
-                    <div className={`action-btn-container ${selectedOpponent ? 'is-ready' : ''}`}>
-                        <button
-                            className="btn-smash action-btn-styled"
-                            onClick={() => saveMatch('win')}
-                            style={{
-                                background: 'var(--win-color)',
-                                opacity: selectedOpponent ? 1 : 0.3,
-                                pointerEvents: selectedOpponent ? 'auto' : 'none'
-                            }}
-                        >
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', transform: 'skewX(20deg)' }}>
-                                <Crown size={28} /> WIN
-                            </div>
-                        </button>
-                        <button
-                            className="btn-smash action-btn-styled"
-                            onClick={() => saveMatch('lose')}
-                            style={{
-                                background: 'var(--lose-color)',
-                                opacity: selectedOpponent ? 1 : 0.3,
-                                pointerEvents: selectedOpponent ? 'auto' : 'none'
-                            }}
-                        >
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', transform: 'skewX(20deg)' }}>
-                                <Skull size={28} /> LOSE
-                            </div>
-                        </button>
-                    </div>
-                )}
-
-                {/* Opponent Section */}
-                <div className="logger-fighter is-opponent">
-                    <h2 className="section-title" style={{ margin: 0, marginBottom: '1rem' }}>
-                        <Swords size={24} style={{ marginRight: '0.5rem', color: 'var(--smash-red)' }} />
-                        対戦相手
-                    </h2>
-
-                    {selectedOpponent ? (
-                        <div className="animate-enter vs-badge-container" style={{ justifyContent: 'space-between', border: '2px solid var(--smash-red)' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', minWidth: 0 }}>
-                                <img className="fighter-portrait" src={selectedOpponent.imageUrl} alt={selectedOpponent.name} onError={(e) => e.target.style.display = 'none'} />
-                                <span className="fighter-name">{selectedOpponent.name}</span>
-                            </div>
-                            <button
-                                onClick={() => {
-                                    setSelectedOpponent(null);
-                                    setPrefs(p => ({ ...p, currentOpponentForObs: null }));
-                                }}
-                                style={{ color: 'var(--smash-red)', fontSize: '1rem', textDecoration: 'underline', padding: '0 1rem' }}
-                            >
-                                変更
+                            <button className="btn btn--ghost btn--sm" onClick={() => setIsSelectingMine(true)}>
+                                <Repeat size={15} /> 変更
                             </button>
                         </div>
+
+                        <RankCard gsp={gaugeGsp} />
+                    </>
+                )}
+            </section>
+
+            {/* ── 対戦相手 ── */}
+            {!isSelectingMine && (
+                <section className="card opponent-card" ref={opponentSectionRef}>
+                    {selectedOpponent ? (
+                        <div className="versus animate-enter">
+                            <div className="versus__head">
+                                <div className="versus__side is-mine">
+                                    <img src={myFighterObj?.imageUrl} alt="" onError={(e) => e.target.style.display = 'none'} />
+                                    <span>{myFighterObj?.name}</span>
+                                </div>
+                                <span className="versus__vs">VS</span>
+                                <div className="versus__side is-opponent">
+                                    <img src={selectedOpponent.imageUrl} alt="" onError={(e) => e.target.style.display = 'none'} />
+                                    <span>{selectedOpponent.name}</span>
+                                </div>
+                                <button className="btn btn--ghost btn--sm versus__change" onClick={clearOpponent}>
+                                    <Repeat size={15} /> 相手を変更
+                                </button>
+                            </div>
+
+                            {matchupStats && matchupStats.total > 0 ? (
+                                <div className="matchup">
+                                    <div className="matchup__main">
+                                        <span className="matchup__rate" data-tone={matchupStats.winRate >= 50 ? 'good' : 'bad'}>
+                                            {matchupStats.winRate}<small>%</small>
+                                        </span>
+                                        <span className="matchup__record">
+                                            過去 {matchupStats.total}戦
+                                            <b className="is-win">{matchupStats.wins}勝</b>
+                                            <b className="is-lose">{matchupStats.losses}敗</b>
+                                        </span>
+                                    </div>
+
+                                    {/* 勝敗の比率をそのまま横幅で見せる */}
+                                    <div className="matchup-bar" title={`${matchupStats.wins}勝 ${matchupStats.losses}敗`}>
+                                        <div className="matchup-bar__win" style={{ width: `${matchupStats.winRate}%` }} />
+                                        <div className="matchup-bar__lose" style={{ width: `${100 - matchupStats.winRate}%` }} />
+                                    </div>
+
+                                    {matchupStats.recent.length > 0 && (
+                                        <div className="matchup-form">
+                                            <span className="matchup-form__label">直近{matchupStats.recent.length}戦</span>
+                                            <div className="matchup-form__pips">
+                                                <span className="matchup-form__edge">古</span>
+                                                {matchupStats.recent.map((m, i) => {
+                                                    const d = new Date(m.timestamp);
+                                                    const isLatest = i === matchupStats.recent.length - 1;
+                                                    return (
+                                                        <span
+                                                            key={i}
+                                                            className={`form-pip is-lg ${m.result === 'win' ? 'is-win' : 'is-lose'} ${isLatest ? 'is-latest' : ''}`}
+                                                            title={`${d.getMonth() + 1}/${d.getDate()} ${m.result === 'win' ? 'WIN' : 'LOSE'}`}
+                                                        >
+                                                            {m.result === 'win' ? 'W' : 'L'}
+                                                        </span>
+                                                    );
+                                                })}
+                                                <span className="matchup-form__edge is-new">最新</span>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            ) : (
+                                <div className="matchup matchup--empty">この組み合わせでの対戦はまだありません。初対戦です！</div>
+                            )}
+                        </div>
                     ) : (
-                        <div className="animate-enter">
+                        <div className="picker animate-enter">
+                            <div className="picker__head">
+                                <h2 className="card__title">対戦相手を選ぶ</h2>
+                                {frequentOpponents.length > 0 && (
+                                    <span className="picker__hint"><Flame size={12} /> はよく当たる相手</span>
+                                )}
+                            </div>
                             <div className="search-field">
                                 <Search size={18} className="search-icon" />
                                 <input
@@ -573,286 +646,242 @@ export default function MatchLogger() {
                                     placeholder="対戦相手を検索..."
                                     value={fighterSearch}
                                     onChange={(e) => setFighterSearch(e.target.value)}
-                                    autoFocus={!isSelectingMine}
+                                    ref={focusWithoutScroll}
                                 />
                             </div>
                             <FighterGrid
+                                {...gridProps}
                                 showRecent={true}
-                                fighters={filteredFighters}
-                                frequentOpponents={frequentOpponents}
-                                fighterSearch={fighterSearch}
-                                onIconEnter={handleIconEnter}
-                                onIconLeave={clearHover}
-                                hoveredFighter={hoveredFighter}
-                                matchupByOpponent={matchupByOpponent}
-                                statsByMyFighter={statsByMyFighter}
-                                myFighterName={myFighterObj?.name}
                                 selectedId={null}
-                                onSelect={(f) => {
-                                    setSelectedOpponent(f);
-                                    setPrefs(p => ({ ...p, currentOpponentForObs: f.id }));
-                                    setFighterSearch('');
-                                }}
+                                onSelect={selectOpponent}
                             />
                         </div>
                     )}
-                </div>
-            </div>
-
-            {/* Matchup Stats */}
-            {matchupStats && (
-                <div className="logger-matchup animate-enter">
-                    <div className="matchup-stats-box">
-                        <div className="matchup-stats-title">
-                            過去の対戦成績
-                        </div>
-                        {matchupStats.total > 0 ? (
-                            <>
-                                <div className="matchup-stats-main">
-                                    <span>
-                                        {matchupStats.total}戦 <span style={{ color: 'var(--win-color)' }}>{matchupStats.wins}勝</span> <span style={{ color: 'var(--lose-color)' }}>{matchupStats.losses}敗</span>
-                                    </span>
-                                    <span className="matchup-stats-winrate">
-                                        勝率 <span style={{ color: matchupStats.winRate >= 50 ? 'var(--win-color)' : 'var(--lose-color)' }}>{matchupStats.winRate}%</span>
-                                    </span>
-                                </div>
-
-                                {/* 勝敗の比率をそのまま横幅で見せる */}
-                                <div className="matchup-bar" title={`${matchupStats.wins}勝 ${matchupStats.losses}敗`}>
-                                    <div className="matchup-bar__win" style={{ width: `${matchupStats.winRate}%` }} />
-                                    <div className="matchup-bar__lose" style={{ width: `${100 - matchupStats.winRate}%` }} />
-                                </div>
-
-                                {matchupStats.recent && matchupStats.recent.length > 0 && (
-                                    <div className="matchup-form">
-                                        <span className="matchup-form__label">
-                                            直近{matchupStats.recent.length}戦
-                                        </span>
-                                        <div className="matchup-form__pips">
-                                            <span className="matchup-form__edge">古</span>
-                                            {matchupStats.recent.map((m, i) => {
-                                                const d = new Date(m.timestamp);
-                                                const isLatest = i === matchupStats.recent.length - 1;
-                                                return (
-                                                    <span
-                                                        key={i}
-                                                        className={`form-pip is-lg ${m.result === 'win' ? 'is-win' : 'is-lose'} ${isLatest ? 'is-latest' : ''}`}
-                                                        title={`${d.getMonth() + 1}/${d.getDate()} ${m.result === 'win' ? 'WIN' : 'LOSE'}`}
-                                                    >
-                                                        {m.result === 'win' ? 'W' : 'L'}
-                                                    </span>
-                                                );
-                                            })}
-                                            <span className="matchup-form__edge is-new">最新</span>
-                                        </div>
-                                    </div>
-                                )}
-                            </>
-                        ) : (
-                            <div className="matchup-stats-empty">
-                                この組み合わせでの対戦はまだありません
-                            </div>
-                        )}
-                    </div>
-                </div>
+                </section>
             )}
 
-            </div>{/* /logger-main */}
-
-            <div className="smash-divider logger-divider" />
-
-            {/* Extras & Rules Dropdown */}
-            <div className="logger-extras">
-                <button
-                    className="extras-toggle"
-                    onClick={() => setShowExtras(!showExtras)}
-                >
-                    {showExtras ? <ChevronUp size={20} /> : <Settings size={20} />}
-                    {showExtras ? '詳細設定を閉じる' : 'ルール・戦闘力・撃墜技'}
-                </button>
-
-                {showExtras && (
-                    <div className="animate-enter stat-card" style={{ marginTop: '1rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1.5rem' }}>
-
-                        {/* Rules */}
-                        <div style={{ display: 'flex', gap: '1.5rem', gridColumn: '1 / -1', flexWrap: 'wrap' }}>
-                            <div style={{ flex: 1, minWidth: '100px' }}>
-                                <label style={{ display: 'block', fontSize: '1rem', color: 'var(--text-muted)', marginBottom: '0.5rem', fontWeight: 'bold' }}>ストック数</label>
-                                <select
-                                    value={rules.stock}
-                                    onChange={e => setRules({ ...rules, stock: isNaN(e.target.value) ? e.target.value : parseInt(e.target.value) })}
-                                    style={{ width: '100%', fontSize: '1.1rem' }}
-                                >
-                                    <option value={1}>1</option>
-                                    <option value={2}>2</option>
-                                    <option value={3}>3</option>
-                                    <option value="タイム制">タイム制</option>
-                                    <option value="体力制">体力制</option>
-                                </select>
-                            </div>
-                            <div style={{ flex: 1, minWidth: '100px' }}>
-                                <label style={{ display: 'block', fontSize: '1rem', color: 'var(--text-muted)', marginBottom: '0.5rem', fontWeight: 'bold' }}>タイム</label>
-                                <select
-                                    value={rules.time}
-                                    onChange={e => setRules({ ...rules, time: parseInt(e.target.value) })}
-                                    style={{ width: '100%', fontSize: '1.1rem' }}
-                                >
-                                    <option value={3}>3:00</option>
-                                    <option value={5}>5:00</option>
-                                    <option value={7}>7:00</option>
-                                </select>
-                            </div>
-                            <div style={{ flex: 1, minWidth: '150px' }}>
-                                <label style={{ display: 'block', fontSize: '1rem', color: 'var(--text-muted)', marginBottom: '0.5rem', fontWeight: 'bold' }}>ステージ</label>
-                                <select
-                                    value={rules.stage || '戦場タイプ'}
-                                    onChange={e => setRules({ ...rules, stage: e.target.value })}
-                                    style={{ width: '100%', fontSize: '1.1rem' }}
-                                >
-                                    <option value="戦場タイプ">戦場タイプ</option>
-                                    <option value="終点タイプ">終点タイプ</option>
-                                    <option value="その他">その他</option>
-                                </select>
-                            </div>
-                        </div>
-
-                        {/* GSP */}
-                        <div style={{ gridColumn: '1 / -1', marginTop: '0.5rem' }}>
-                            <label style={{ display: 'block', fontSize: '1.2rem', color: 'var(--smash-yellow)', marginBottom: '0.5rem', fontWeight: 'bold', fontStyle: 'italic', fontFamily: 'var(--font-jp)' }}>世界戦闘力</label>
+            {/* ── 試合の内容 ── */}
+            {!isSelectingMine && (
+                <div className="log__details">
+                    {/* 世界戦闘力 */}
+                    <section className="card gsp-entry">
+                        <label className="card__title" htmlFor="gsp-input">試合後の世界戦闘力</label>
+                        <div className="gsp-entry__row">
                             <input
+                                id="gsp-input"
                                 type="number"
+                                inputMode="numeric"
                                 value={gsp}
                                 onChange={e => {
                                     setGsp(e.target.value);
                                     // 入力途中の値（"1" や "13" など）で上書きしないよう、
                                     // 戦闘力としてありえる桁数になってから保存する
                                     const typed = parseInt(e.target.value, 10);
-                                    if (typed >= 1000000 && prefs.lastMyFighter) {
-                                        setPrefs(p => ({
-                                            ...p,
-                                            fighterGsp: {
-                                                ...(p.fighterGsp || {}),
-                                                [prefs.lastMyFighter]: typed
-                                            }
-                                        }));
-                                    }
+                                    if (typed >= 1000000) saveFighterGsp(typed);
                                 }}
                                 placeholder={latestGspPlaceholder}
                                 className={`gsp-input ${gspWarning ? 'has-warning' : ''}`}
-                                style={{ width: '100%', fontSize: '1.25rem', padding: '0.8rem' }}
                             />
+                            {gspDelta !== null && gspDelta !== 0 && !gspWarning && (
+                                <span className={`gsp-entry__delta ${gspDelta > 0 ? 'is-up' : 'is-down'}`}>
+                                    {gspDelta > 0 ? '+' : '−'}{Math.abs(gspDelta).toLocaleString()}
+                                </span>
+                            )}
+                        </div>
+                        <p className="gsp-entry__hint">
+                            {previousGsp
+                                ? <>前回の記録 <b>{previousGsp.toLocaleString()}</b>。空欄のままでも記録できます。</>
+                                : '入力すると、段位と推移グラフに反映されます。'}
+                        </p>
 
-                            {gspWarning && (
-                                <div className="gsp-warning animate-enter">
-                                    <AlertTriangle size={18} className="gsp-warning__icon" />
-                                    <div className="gsp-warning__body">
-                                        <span>{describeGspWarning(gspWarning)}</span>
-                                        {gspWarning.suggestion && (
-                                            <button
-                                                type="button"
-                                                className="gsp-warning__fix"
-                                                onClick={() => {
-                                                    setGsp(String(gspWarning.suggestion));
-                                                    if (prefs.lastMyFighter) {
-                                                        setPrefs(p => ({
-                                                            ...p,
-                                                            fighterGsp: {
-                                                                ...(p.fighterGsp || {}),
-                                                                [prefs.lastMyFighter]: gspWarning.suggestion
-                                                            }
-                                                        }));
-                                                    }
-                                                }}
-                                            >
-                                                {gspWarning.suggestion.toLocaleString()} に直す
-                                            </button>
+                        {gspWarning && (
+                            <div className="gsp-warning animate-enter">
+                                <AlertTriangle size={18} className="gsp-warning__icon" />
+                                <div className="gsp-warning__body">
+                                    <span>{describeGspWarning(gspWarning)}</span>
+                                    {gspWarning.suggestion && (
+                                        <button
+                                            type="button"
+                                            className="gsp-warning__fix"
+                                            onClick={() => {
+                                                setGsp(String(gspWarning.suggestion));
+                                                saveFighterGsp(gspWarning.suggestion);
+                                            }}
+                                        >
+                                            {gspWarning.suggestion.toLocaleString()} に直す
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+                    </section>
+
+                    {/* 撃墜技。分析価値の高い「やられた技」を先に置く */}
+                    <section className="card killmoves">
+                        {selectedOpponent ? (
+                            <div className="killmove-panel is-opponent">
+                                <div className="killmove-panel__head">
+                                    <span className="killmove-panel__title is-opponent">
+                                        <Skull size={17} /> 相手に撃墜された技
+                                    </span>
+                                </div>
+                                <KillMoveChips
+                                    variant="opponent"
+                                    moves={rankMoves(opponentCombinedKillMoves, opponentMoveFreq)}
+                                    counts={opponentKillCounts}
+                                    onChange={setOpponentKillCounts}
+                                    max={stockMax}
+                                />
+                            </div>
+                        ) : (
+                            <p className="killmoves__wait"><Skull size={15} /> 相手を選ぶと「撃墜された技」を記録できます</p>
+                        )}
+
+                        {myFighterObj && (
+                            <div className="killmove-panel is-mine">
+                                <div className="killmove-panel__head">
+                                    <span className="killmove-panel__title">
+                                        <Crosshair size={17} /> 自分が撃墜した技
+                                    </span>
+                                    <button onClick={() => setIsEditingMyKillMoves(!isEditingMyKillMoves)} className="killmove-panel__edit">
+                                        {isEditingMyKillMoves ? '完了' : '技を編集'}
+                                    </button>
+                                </div>
+
+                                {isEditingMyKillMoves && (
+                                    <div className="killmove-editor">
+                                        <div className="killmove-editor__label">カスタム撃墜技の追加</div>
+                                        <div className="killmove-editor__row">
+                                            <input
+                                                type="text"
+                                                value={newCustomKillMove}
+                                                onChange={e => setNewCustomKillMove(e.target.value)}
+                                                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddCustomKillMove(); } }}
+                                                placeholder="新しい撃墜技を入力..."
+                                            />
+                                            <button onClick={handleAddCustomKillMove}>追加</button>
+                                        </div>
+                                        {(prefs.customKillMoves?.[prefs.lastMyFighter] || []).length > 0 && (
+                                            <div className="killmove-editor__list">
+                                                {(prefs.customKillMoves?.[prefs.lastMyFighter] || []).map(m => (
+                                                    <span key={m} className="killmove-editor__item">
+                                                        {m}
+                                                        <button onClick={() => handleRemoveCustomKillMove(m)} aria-label={`${m} を削除`}>×</button>
+                                                    </span>
+                                                ))}
+                                            </div>
                                         )}
                                     </div>
-                                </div>
-                            )}
-                        </div>
+                                )}
 
-                        {/* 撃墜技。分析価値の高い「やられた技」を先に置く */}
-                        <div style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: '1.2rem' }}>
-                            {/* Opponent Kill Moves */}
-                            {selectedOpponent && (
-                                <div className="killmove-panel is-opponent">
-                                    <label className="killmove-panel__title is-opponent">
-                                        <Skull size={20} /> 相手に撃墜された技
-                                    </label>
-                                    <KillMoveChips
-                                        variant="opponent"
-                                        moves={rankMoves(opponentCombinedKillMoves, opponentMoveFreq)}
-                                        counts={opponentKillCounts}
-                                        onChange={setOpponentKillCounts}
-                                        max={typeof rules.stock === 'number' ? rules.stock : 3}
-                                    />
-                                </div>
-                            )}
+                                <KillMoveChips
+                                    variant="mine"
+                                    moves={rankMoves(myCombinedKillMoves, myMoveFreq)}
+                                    counts={myKillCounts}
+                                    onChange={setMyKillCounts}
+                                    max={stockMax}
+                                />
+                            </div>
+                        )}
+                    </section>
 
-                            {/* My Kill Moves */}
-                            {myFighterObj && (
-                                <div className="killmove-panel is-mine">
-                                    <div className="killmove-panel__head">
-                                        <label className="killmove-panel__title">
-                                            <Crosshair size={20} color="var(--smash-yellow)" /> 自分が撃墜した技
-                                        </label>
-                                        <button onClick={() => setIsEditingMyKillMoves(!isEditingMyKillMoves)} className="killmove-panel__edit">
-                                            {isEditingMyKillMoves ? '完了' : '技を編集'}
-                                        </button>
-                                    </div>
-
-                                    {isEditingMyKillMoves && (
-                                        <div className="killmove-editor">
-                                            <div className="killmove-editor__label">カスタム撃墜技の追加</div>
-                                            <div className="killmove-editor__row">
-                                                <input
-                                                    type="text"
-                                                    value={newCustomKillMove}
-                                                    onChange={e => setNewCustomKillMove(e.target.value)}
-                                                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddCustomKillMove(); } }}
-                                                    placeholder="新しい撃墜技を入力..."
-                                                />
-                                                <button onClick={handleAddCustomKillMove}>追加</button>
-                                            </div>
-                                            {(prefs.customKillMoves?.[prefs.lastMyFighter] || []).length > 0 && (
-                                                <div className="killmove-editor__list">
-                                                    {(prefs.customKillMoves?.[prefs.lastMyFighter] || []).map(m => (
-                                                        <span key={m} className="killmove-editor__item">
-                                                            {m}
-                                                            <button onClick={() => handleRemoveCustomKillMove(m)}>×</button>
-                                                        </span>
-                                                    ))}
-                                                </div>
-                                            )}
-                                        </div>
-                                    )}
-
-                                    <KillMoveChips
-                                        variant="mine"
-                                        moves={rankMoves(myCombinedKillMoves, myMoveFreq)}
-                                        counts={myKillCounts}
-                                        onChange={setMyKillCounts}
-                                        max={typeof rules.stock === 'number' ? rules.stock : 3}
-                                    />
-                                </div>
-                            )}
-                        </div>
-
-                        <div style={{ gridColumn: '1 / -1' }}>
-                            <label style={{ display: 'block', fontSize: '1rem', color: 'var(--text-muted)', marginBottom: '0.5rem', fontWeight: 'bold' }}>メモ</label>
-                            <textarea
-                                value={notes}
-                                onChange={e => setNotes(e.target.value)}
-                                placeholder="立ち回りの反省点、相手の癖など..."
-                                className="notes-input"
-                                style={{ width: '100%', background: '#111', border: '2px solid #444', color: '#fff', padding: '1rem', minHeight: '80px', resize: 'vertical', fontFamily: 'var(--font-jp)', outline: 'none' }}
+                    {/* ルールとメモ */}
+                    <section className="card rules">
+                        <h2 className="card__title">ルール・メモ</h2>
+                        <div className="rules__grid">
+                            <Segmented
+                                label="ストック"
+                                value={rules.stock}
+                                onChange={v => setRules({ ...rules, stock: v })}
+                                options={[
+                                    { value: 1, label: '1' },
+                                    { value: 2, label: '2' },
+                                    { value: 3, label: '3' },
+                                    { value: 'タイム制', label: 'タイム' },
+                                    { value: '体力制', label: '体力' }
+                                ]}
+                            />
+                            <Segmented
+                                label="タイム"
+                                value={rules.time}
+                                onChange={v => setRules({ ...rules, time: v })}
+                                options={[
+                                    { value: 3, label: '3:00' },
+                                    { value: 5, label: '5:00' },
+                                    { value: 7, label: '7:00' }
+                                ]}
+                            />
+                            <Segmented
+                                label="ステージ"
+                                value={rules.stage || '戦場タイプ'}
+                                onChange={v => setRules({ ...rules, stage: v })}
+                                options={[
+                                    { value: '戦場タイプ', label: '戦場' },
+                                    { value: '終点タイプ', label: '終点' },
+                                    { value: 'その他', label: 'その他' }
+                                ]}
                             />
                         </div>
-                    </div>
-                )}
-            </div>
+                        <textarea
+                            value={notes}
+                            onChange={e => setNotes(e.target.value)}
+                            placeholder="メモ：立ち回りの反省点、相手の癖など..."
+                            className="notes-input"
+                            rows={2}
+                        />
+                    </section>
+                </div>
+            )}
 
+            {/* ── 勝敗ボタン（常に画面の下に固定） ── */}
+            {!isSelectingMine && (
+                <div className={`actionbar ${canRecord ? 'is-ready' : ''}`}>
+                    <div className="actionbar__inner">
+                        {!canRecord && <span className="actionbar__hint">対戦相手を選ぶと記録できます</span>}
+                        <button className="result-btn result-btn--win" onClick={() => saveMatch('win')} disabled={!canRecord}>
+                            <Crown size={24} /> WIN
+                        </button>
+                        <button className="result-btn result-btn--lose" onClick={() => saveMatch('lose')} disabled={!canRecord}>
+                            <Skull size={24} /> LOSE
+                        </button>
+                    </div>
+                </div>
+            )}
+
+            {/* ── 記録した直後のお知らせ ── */}
+            {toast && (
+                <div
+                    className={`toast toast--${toast.result === 'win' ? 'win' : 'lose'} ${toast.rankUp ? 'is-rankup' : ''}`}
+                    data-tier={toast.rankUp?.tier}
+                    role="status"
+                    onClick={() => setToast(null)}
+                >
+                    {toast.rankUp ? (
+                        <>
+                            <RankEmblem rank={toast.rankUp} size="sm" />
+                            <div className="toast__body">
+                                <span className="toast__eyebrow"><ChevronsUp size={14} /> 昇格！</span>
+                                <span className="toast__title">{rankFullName(toast.rankUp)}</span>
+                            </div>
+                        </>
+                    ) : (
+                        <>
+                            <span className="toast__icon"><Check size={18} /></span>
+                            <div className="toast__body">
+                                <span className="toast__title">
+                                    {toast.result === 'win' ? 'WIN' : 'LOSE'} を記録しました
+                                </span>
+                                <span className="toast__eyebrow">vs {toast.opponentName}</span>
+                            </div>
+                        </>
+                    )}
+                    {toast.delta !== null && toast.delta !== 0 && (
+                        <span className={`toast__delta ${toast.delta > 0 ? 'is-up' : 'is-down'}`}>
+                            {toast.delta > 0 ? '+' : '−'}{Math.abs(toast.delta).toLocaleString()}
+                        </span>
+                    )}
+                </div>
+            )}
         </div>
     );
 }
