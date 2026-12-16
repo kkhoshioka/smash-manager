@@ -6,6 +6,8 @@ import { getRankInfo, rankFullName } from '../data/gspRanks';
 export default function ObsOverlay() {
     const [history, setHistory] = useState([]);
     const [prefs, setPrefs] = useState({ lastMyFighter: null, fighterGsp: {} });
+    // Totals precomputed by the server for the cloud OBS snapshot (lib/obsSnapshot.js)
+    const [cloudTotals, setCloudTotals] = useState(null);
 
     useEffect(() => {
         // 初期ロード & 定期取得 (クラウド対応)
@@ -22,6 +24,7 @@ export default function ObsOverlay() {
                     if (result.success && result.data) {
                         if (result.data.history) setHistory(result.data.history);
                         if (result.data.prefs) setPrefs(result.data.prefs);
+                        setCloudTotals(result.data.opponentStats ? { opponentStats: result.data.opponentStats, highestGsp: result.data.highestGsp } : null);
                     }
                 } catch (err) {
                     console.error("OBS Cloud Sync Error:", err);
@@ -47,8 +50,12 @@ export default function ObsOverlay() {
 
         window.addEventListener('storage', handleStorageChange);
         
-        // ポーリング (クラウド/ローカル更新兼用)
-        const intervalId = setInterval(loadLocal, 3000);
+        // ポーリング: クラウドは通信量節約のため20秒ごと、ローカルは3秒ごと
+        // (3秒ごとのクラウド読み込みで Upstash の月10GBを使い切った: docs/upstash-bandwidth-2026-12-17.md)
+        const params = new URLSearchParams(window.location.search);
+        const obsIdParam = params.get('obsId') || params.get('obs');
+        const isCloud = obsIdParam && obsIdParam !== 'true';
+        const intervalId = setInterval(loadLocal, isCloud ? 20000 : 3000);
 
         // 背景を透過にするためにbodyのスタイルを上書き
         document.body.style.backgroundColor = 'transparent';
@@ -87,12 +94,13 @@ export default function ObsOverlay() {
 
     const highestGsp = useMemo(() => {
         if (!currentMyFighter) return null;
+        if (cloudTotals) return cloudTotals.highestGsp || null;
         let max = 0;
         filteredHistory.forEach(m => {
             if (m.gsp && m.gsp > max) max = m.gsp;
         });
         return max > 0 ? max : null;
-    }, [filteredHistory, currentMyFighter]);
+    }, [filteredHistory, currentMyFighter, cloudTotals]);
 
     const todaysStats = useMemo(() => {
         const today = new Date();
@@ -126,31 +134,34 @@ export default function ObsOverlay() {
         return { wins, losses: total - wins, total, currentStreak, streakType };
     }, [filteredHistory]);
 
+    // Wins/total against one opponent: server totals when available, else count locally
+    const countVs = (opponentId) => {
+        if (cloudTotals) return cloudTotals.opponentStats[opponentId] || { wins: 0, total: 0 };
+        const matches = filteredHistory.filter(m => m.opponentFighter === opponentId);
+        return { wins: matches.filter(m => m.result === 'win').length, total: matches.length };
+    };
+
     const currentOpponentFighter = useMemo(() => {
         return prefs.currentOpponentForObs ? fighters.find(f => f.id === prefs.currentOpponentForObs) : null;
     }, [prefs.currentOpponentForObs]);
 
     const currentMatchupStats = useMemo(() => {
         if (!currentOpponentFighter || !currentMyFighter) return null;
-        const matches = filteredHistory.filter(m => m.opponentFighter === currentOpponentFighter.id);
-        const wins = matches.filter(m => m.result === 'win').length;
-        const total = matches.length;
+        const { wins, total } = countVs(currentOpponentFighter.id);
         const winRate = total > 0 ? Math.round((wins / total) * 100) : 0;
 
         return { wins, losses: total - wins, total, winRate };
-    }, [filteredHistory, currentOpponentFighter, currentMyFighter]);
+    }, [filteredHistory, currentOpponentFighter, currentMyFighter, cloudTotals]);
 
     const recent3Matches = useMemo(() => {
         if (currentOpponentFighter) return [];
         return filteredHistory.slice(0, 3).map(m => {
             const opponentFighter = fighters.find(f => f.id === m.opponentFighter);
-            const matches = filteredHistory.filter(mh => mh.opponentFighter === m.opponentFighter);
-            const wins = matches.filter(mh => mh.result === 'win').length;
-            const total = matches.length;
+            const { wins, total } = countVs(m.opponentFighter);
             const winRate = total > 0 ? Math.round((wins / total) * 100) : 0;
             return { ...m, opponentFighterObj: opponentFighter, stats: { wins, losses: total - wins, total, winRate } };
         });
-    }, [filteredHistory, currentOpponentFighter]);
+    }, [filteredHistory, currentOpponentFighter, cloudTotals]);
 
     if (!myFighterObj) {
         return (

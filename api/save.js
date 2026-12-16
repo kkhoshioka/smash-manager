@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import { getJwtSecret } from '../lib/jwtSecret.js';
 import { mergeHistories, mergePrefs } from '../lib/mergeHistory.js';
+import { buildObsSnapshot, obsKey } from '../lib/obsSnapshot.js';
 
 export default async function handler(req, res) {
     // CORS headers for local testing if needed
@@ -80,6 +81,20 @@ export default async function handler(req, res) {
 
         if (!response.ok) {
             throw new Error(`KV API responded with status ${response.status}`)
+        }
+
+        // Small copy for the OBS overlay, which polls often (see lib/obsSnapshot.js)
+        try {
+            await fetch(`${kvUrl}/set/${obsKey(userId)}`, {
+                method: 'POST',
+                headers: {
+                    Authorization: `Bearer ${kvToken}`,
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(buildObsSnapshot(data)),
+            });
+        } catch (obsError) {
+            console.error('KV OBS Snapshot Error:', obsError);
         }
 
         // Daily Backup Logic (JST time)
